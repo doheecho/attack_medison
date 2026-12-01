@@ -72,7 +72,7 @@ function init() {
             playerActions['Run'] = playerMixer.clipAction(anims.find(a => a.name.toLowerCase().includes('run')) || anims[2] || anims[0]);
             playerActions['Attack'] = playerMixer.clipAction(anims.find(a => a.name.toLowerCase().includes('attack')) || anims[3] || anims[0]);
             playerActions['Dance'] = playerMixer.clipAction(anims.find(a => a.name.toLowerCase().includes('dance')) || anims[4] || anims[0]);
-            playerActions['Jump'] = playerMixer.clipAction(anims.find(a => a.name.toLowerCase().includes('jump')) || anims[0]); // 점프가 없다면 기본모션 대체
+            playerActions['Jump'] = playerMixer.clipAction(anims.find(a => a.name.toLowerCase().includes('jump')) || anims[0]);
             playAnimation('Idle');
         }
         checkLoading();
@@ -103,12 +103,13 @@ function initJoysticks() {
     const joyLeft = nipplejs.create({ zone: document.getElementById('joystick-left'), mode: 'dynamic', color: 'white', size: 120 });
     joyLeft.on('move', (evt, data) => {
         if(introState !== 4) return;
-        joyRawX = Math.cos(data.angle.radian);
-        joyRawY = Math.sin(data.angle.radian);
+        // Nipple.js의 vector 좌표계를 그대로 사용 (위쪽 드래그 시 y = +1, 오른쪽 드래그 시 x = +1)
+        joyRawX = data.vector.x;
+        joyRawY = data.vector.y;
+        
         const force = Math.min(data.force, 1);
         moveSpeed = force * maxSpeed;
         
-        // 점프 중이 아닐 때만 걷기/뛰기 애니메이션 재생 (이동 중 점프 방해 방지)
         if (!isJumping) {
             if(force > 0.7) playAnimation('Run');
             else playAnimation('Walk');
@@ -122,8 +123,8 @@ function initJoysticks() {
     const joyRight = nipplejs.create({ zone: document.getElementById('joystick-right'), mode: 'dynamic', color: 'gray', size: 120 });
     joyRight.on('move', (evt, data) => {
         if(introState !== 4) return;
-        const dx = Math.cos(data.angle.radian) * data.force;
-        const dy = Math.sin(data.angle.radian) * data.force;
+        const dx = data.vector.x * data.force;
+        const dy = data.vector.y * data.force;
         cameraTheta -= dx * 0.05; 
         cameraPhi -= dy * 0.05;   
         cameraPhi = Math.max(0.1, Math.min(Math.PI / 2 - 0.1, cameraPhi));
@@ -134,7 +135,7 @@ function initButtons() {
     document.getElementById('btn-jump').addEventListener('click', () => { 
         if(introState===4 && !isJumping) {
             isJumping = true;
-            velocityY = 6.0; // 점프 파워
+            velocityY = 6.0; 
             playAnimation('Jump');
         } 
     });
@@ -183,32 +184,30 @@ function animate() {
         
         // 1) 점프 및 중력(물리) 처리
         if (isJumping || playerModel.position.y > 0) {
-            velocityY -= 15.0 * delta; // 중력 가속도
+            velocityY -= 15.0 * delta; 
             playerModel.position.y += velocityY * delta;
             
-            // 바닥(Y=0) 착지
             if (playerModel.position.y <= 0) {
                 playerModel.position.y = 0;
                 isJumping = false;
                 velocityY = 0;
-                // 착지 후 조이스틱 조작 상태에 따라 애니메이션 복구
                 if (moveSpeed > 0) playAnimation(moveSpeed > 3 ? 'Run' : 'Walk');
                 else playAnimation('Idle');
             }
         }
 
-        // 2) 카메라 시점 기준 이동 처리
+        // 2) 카메라 시점 기준 이동 처리 (완벽 수정)
         if (moveSpeed > 0) {
-            // 현재 카메라가 바라보는 '앞'과 '오른쪽' 벡터 추출 (Y축 제외)
-            const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            // 현재 카메라가 실제로 바라보고 있는 3D 방향(전진 방향) 계산
+            const camForward = new THREE.Vector3();
+            camera.getWorldDirection(camForward);
             camForward.y = 0;
             camForward.normalize();
             
-            const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-            camRight.y = 0;
-            camRight.normalize();
+            // 카메라가 바라보는 방향 기준 오른쪽 90도 벡터 도출
+            const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x).normalize();
 
-            // 조이스틱 입력(joyRawY: 앞뒤, joyRawX: 좌우)을 카메라 기준 방향에 적용
+            // 조이스틱 입력 적용: 위로(joyRawY 양수) 드래그하면 카메라가 보는 앞방향으로 이동
             const moveDir = new THREE.Vector3();
             moveDir.addScaledVector(camForward, joyRawY);
             moveDir.addScaledVector(camRight, joyRawX);
@@ -216,8 +215,8 @@ function animate() {
 
             playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
 
-            // 캐릭터가 움직이는 방향으로 고개 돌리기 (+ PI를 더해 뒷걸음질(Moonwalk) 방지)
-            const targetRotation = Math.atan2(moveDir.x, moveDir.z) + Math.PI;
+            // 캐릭터가 이동하는 방향으로 얼굴을 향하도록 회전 보정
+            const targetRotation = Math.atan2(moveDir.x, moveDir.z); // + Math.PI 제거하여 등을 보이도록 완벽 매핑
             let diff = targetRotation - playerModel.rotation.y;
             while (diff < -Math.PI) diff += Math.PI * 2;
             while (diff > Math.PI) diff -= Math.PI * 2;
