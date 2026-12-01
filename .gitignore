@@ -1,0 +1,9 @@
+# Mac OS
+.DS_Store
+
+# Node
+node_modules/
+
+# 기타 3D 모델 원본/무거운 에셋을 깃허브에 올리지 않으려면 아래 주석 해제 (100MB 이상은 푸시 불가)
+# assets/*.glb
+# assets/*.gltf
