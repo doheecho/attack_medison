@@ -9,7 +9,6 @@ let playerActions = {};
 let currentAction = null;
 let modelLoadedCount = 0;
 
-// 조이스틱의 X, Y 입력값 (-1.0 ~ 1.0)
 let joyX = 0; 
 let joyY = 0; 
 let moveSpeed = 0; 
@@ -103,14 +102,10 @@ function initJoysticks() {
     const joyLeft = nipplejs.create({ zone: document.getElementById('joystick-left'), mode: 'dynamic', color: 'white', size: 120 });
     joyLeft.on('move', (evt, data) => {
         if(introState !== 4) return;
-        
-        // 조이스틱의 순수 X/Y 값 추출 (위로 밀면 Y=1, 우로 밀면 X=1)
         joyX = Math.cos(data.angle.radian);
         joyY = Math.sin(data.angle.radian);
-        
         const force = Math.min(data.force, 1);
         moveSpeed = force * maxSpeed;
-        
         if (!isJumping) {
             if(force > 0.7) playAnimation('Run');
             else playAnimation('Walk');
@@ -183,7 +178,6 @@ function animate() {
     }
     else if (introState === 4 && playerModel) {
         
-        // 1) 점프 로직
         if (isJumping || playerModel.position.y > 0) {
             velocityY -= 15.0 * delta; 
             playerModel.position.y += velocityY * delta;
@@ -197,47 +191,33 @@ function animate() {
             }
         }
 
-        // 2) 완벽히 리셋된 카메라 기준 물리적 이동 로직 (외적 방식)
         if (moveSpeed > 0) {
-            // 카메라의 "절대 앞" 벡터를 구함
             const camForward = new THREE.Vector3();
             camera.getWorldDirection(camForward);
-            camForward.y = 0; // 하늘/땅 바라보는 각도 무시
+            camForward.y = 0; 
             camForward.normalize();
             
-            // 카메라의 "절대 오른쪽" 벡터를 구함 (전방벡터와 위쪽벡터의 외적)
             const upVector = new THREE.Vector3(0, 1, 0);
             const camRight = new THREE.Vector3().crossVectors(camForward, upVector).normalize();
 
-            // 최종 이동 벡터 = (앞벡터 * 조이스틱 상하) + (우벡터 * 조이스틱 좌우)
-            // (위로 밀면 joyY 양수 -> 카메라 앞으로 / 우로 밀면 joyX 양수 -> 카메라 오른쪽으로)
             const moveDir = new THREE.Vector3();
             moveDir.addScaledVector(camForward, joyY);
-            moveDir.addScaledVector(camRight, -joyX); // 좌우 방향 부호 일치 보정
+            // 좌/우 이동 반전 문제 해결 ( -joyX -> +joyX 로 변경 )
+            moveDir.addScaledVector(camRight, joyX); 
             moveDir.normalize();
 
-            // 위치 이동
             playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
 
-            // 3) 캐릭터 몸통 회전 (Three.js 내장 쿼터니언 스무딩 기능 사용)
-            // 회전할 목표 지점 = 현재 위치 + 가고자 하는 방향
             const targetPos = playerModel.position.clone().add(moveDir);
-            
-            // 현재 회전값 임시 저장
             const currentQuat = playerModel.quaternion.clone();
             
-            // 목표 지점을 즉시 바라보게 한 뒤, 그 회전값을 추출
             playerModel.lookAt(targetPos);
             const targetQuat = playerModel.quaternion.clone();
             
-            // 다시 원래 회전값으로 되돌림
             playerModel.quaternion.copy(currentQuat);
-            
-            // slerp 함수를 통해 자연스럽게 목표 회전값으로 몸통 돌리기
             playerModel.quaternion.slerp(targetQuat, 10 * delta);
         }
 
-        // 4) 카메라 추적 (항상 캐릭터 뒤통수 근처 궤도 유지)
         const targetCamPos = new THREE.Vector3(
             playerModel.position.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
             playerModel.position.y + 1.5 + cameraRadius * Math.cos(cameraPhi), 
