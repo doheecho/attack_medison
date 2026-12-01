@@ -30,8 +30,9 @@ const flyStartPos = new THREE.Vector3(100, 150, 100);
 // 충돌 및 상호작용 관련 배열
 let collidableMeshes = []; // 벽, 바닥 등 충돌 가능한 객체들
 let doors = [];            // 자동문 객체들
-let escalatorZone;         // 에스컬레이터 탑승 구역 (박스)
-let escBox = new THREE.Box3(); 
+let upEscZone, downEscZone;
+let upEscBox = new THREE.Box3(); 
+let downEscBox = new THREE.Box3(); 
 
 init();
 animate();
@@ -50,13 +51,19 @@ function init() {
     dirLight.position.set(50, 200, 100);
     scene.add(dirLight);
 
-    // 에스컬레이터 탑승 구역 (노란색 반투명 박스) 생성
-    const escGeo = new THREE.BoxGeometry(4, 5, 10);
-    const escMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true, transparent: true, opacity: 0.3 });
-    escalatorZone = new THREE.Mesh(escGeo, escMat);
-    // (중요) 실제 에스컬레이터 좌표에 맞게 X, Y, Z 숫자를 수정해야 합니다!
-    escalatorZone.position.set(0, 2.5, 10); 
-    scene.add(escalatorZone);
+    // 에스컬레이터 탑승 구역 (상행: 녹색, 하행: 빨간색)
+    const escGeo = new THREE.BoxGeometry(1.5, 8, 8);
+    const escMatUp = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true, transparent: true, opacity: 0.3 });
+    const escMatDown = new THREE.MeshBasicMaterial({ color: 0xff0000, wireframe: true, transparent: true, opacity: 0.3 });
+    
+    // Z: 4.15 부터 시작해 건물 안쪽(-Z)으로 들어간다고 가정하여 중심점 Z를 0.5로 설정
+    upEscZone = new THREE.Mesh(escGeo, escMatUp);
+    upEscZone.position.set(-0.11, 4.0, 0.5); 
+    scene.add(upEscZone);
+
+    downEscZone = new THREE.Mesh(escGeo, escMatDown);
+    downEscZone.position.set(-2.44, 4.0, 0.5); 
+    scene.add(downEscZone);
 
     renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
@@ -227,45 +234,41 @@ function animate() {
             }
         });
 
-        // 2. 에스컬레이터 탑승 감지
-        escBox.setFromObject(escalatorZone);
-        let onEscalator = false;
+        // 2. 에스컬레이터 탑승 감지 (자동 Z축 이동)
+        upEscBox.setFromObject(upEscZone);
+        downEscBox.setFromObject(downEscZone);
         
-        if (escBox.containsPoint(playerModel.position)) {
-            onEscalator = true;
-            // 탑승 시 대각선(위로, 앞으로) 자동 이동
-            playerModel.position.y += 1.5 * delta;
-            playerModel.position.z -= 1.5 * delta; // 안쪽으로 향한다고 가정
+        if (upEscBox.containsPoint(playerModel.position)) {
+            playerModel.position.z -= 1.5 * delta; // 상행: 건물 안쪽으로 자동 이동
+        } else if (downEscBox.containsPoint(playerModel.position)) {
+            playerModel.position.z += 1.5 * delta; // 하행: 건물 바깥쪽으로 자동 이동
         }
 
-        // 3. 중력 및 바닥(Floor) 충돌 인식 (2층 등 높이 변화 대응)
-        if (!onEscalator) {
-            velocityY -= 20.0 * delta; // 중력 가속도
-            playerModel.position.y += velocityY * delta;
-            
-            // 공중에서 바닥을 향해 레이저 발사
-            const rayDown = new THREE.Raycaster(
-                new THREE.Vector3(playerModel.position.x, playerModel.position.y + 1.0, playerModel.position.z),
-                new THREE.Vector3(0, -1, 0)
-            );
-            const floorHits = rayDown.intersectObjects(collidableMeshes, false);
-            
-            let floorY = 0; // 지상 0층 (기본값)
-            // 발밑에 맵 구조물(바닥)이 있다면 거기를 진짜 바닥으로 인식
-            if (floorHits.length > 0) {
-                floorY = floorHits[0].point.y; 
-            }
+        // 3. 중력 및 바닥(Floor) 충돌 인식 (에스컬레이터 계단 물리적 인식 포함)
+        velocityY -= 20.0 * delta; // 중력 가속도
+        playerModel.position.y += velocityY * delta;
+        
+        // 공중에서 바닥을 향해 레이저 발사
+        const rayDown = new THREE.Raycaster(
+            new THREE.Vector3(playerModel.position.x, playerModel.position.y + 1.0, playerModel.position.z),
+            new THREE.Vector3(0, -1, 0)
+        );
+        const floorHits = rayDown.intersectObjects(collidableMeshes, false);
+        
+        let floorY = 0; // 지상 0층 (기본값)
+        if (floorHits.length > 0) {
+            floorY = floorHits[0].point.y; 
+        }
 
-            // 캐릭터가 바닥 높이보다 아래로 떨어지면 착지
-            if (playerModel.position.y <= floorY) {
-                playerModel.position.y = floorY;
-                if (isJumping) {
-                    isJumping = false;
-                    if (moveSpeed > 0) playAnimation(moveSpeed > 3 ? 'Run' : 'Walk');
-                    else playAnimation('Idle');
-                }
-                velocityY = 0;
+        // 캐릭터가 바닥(또는 계단) 높이보다 아래로 떨어지면 착지
+        if (playerModel.position.y <= floorY) {
+            playerModel.position.y = floorY;
+            if (isJumping) {
+                isJumping = false;
+                if (moveSpeed > 0) playAnimation(moveSpeed > 3 ? 'Run' : 'Walk');
+                else playAnimation('Idle');
             }
+            velocityY = 0;
         }
 
         // 4. 캐릭터 이동 (전후좌우) 및 벽 충돌 처리
