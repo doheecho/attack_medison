@@ -5,10 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>East Central Tower - 3D TPS</title>
     <link rel="stylesheet" href="css/style.css">
-    
-    <!-- 터치/마우스 조이스틱 라이브러리 (Nipple.js) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/nipplejs/0.10.1/nipplejs.min.js"></script>
-    
     <script async src="https://unpkg.com/es-module-shims@1.8.0/dist/es-module-shims.js"></script>
     <script type="importmap">
         {
@@ -20,31 +17,23 @@
     </script>
 </head>
 <body>
-    <!-- 로딩 화면 -->
     <div id="loadingUI">
         <span>맵과 캐릭터를 불러오는 중...<br>(잠시만 기다려주세요)</span>
     </div>
-
-    <!-- 게임 UI 영역 (인트로 끝나면 표시됨) -->
     <div id="gameUI" style="display: none;">
-        <!-- 조이스틱 영역 -->
         <div id="joystick-left"></div>
         <div id="joystick-right"></div>
+        <div id="control-hint">좌측: 이동 | 우측: 시점 회전</div>
         
-        <!-- 조작 안내 (가운데 상단) -->
-        <div id="control-hint">
-            좌측: 이동 | 우측: 시점 회전
-        </div>
-
-        <!-- 액션 버튼 영역 (우측 하단) -->
+        <!-- 액션 버튼 영역 (점프 추가) -->
         <div id="action-buttons">
+            <button id="btn-jump" class="action-btn" style="grid-column: span 2;">점프</button>
             <button id="btn-walk" class="action-btn">걷기</button>
             <button id="btn-run" class="action-btn">뛰기</button>
             <button id="btn-attack" class="action-btn">공격</button>
             <button id="btn-dance" class="action-btn">춤추기</button>
         </div>
     </div>
-
     <script type="module" src="js/main.js"></script>
 </body>
 </html>

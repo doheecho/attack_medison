@@ -2,83 +2,41 @@ body {
     margin: 0; 
     overflow: hidden; 
     background-color: #000; 
-    touch-action: none; /* 모바일에서 화면 새로고침 방지 */
+    touch-action: none;
 }
 
-/* 로딩 화면 UI */
 #loadingUI {
-    position: absolute; 
-    top: 0; 
-    left: 0; 
-    width: 100%; 
-    height: 100%;
-    background-color: #000;
-    display: flex; 
-    justify-content: center; 
-    align-items: center;
-    color: white; 
-    font-family: sans-serif; 
-    font-size: 24px; 
-    text-align: center;
-    line-height: 1.5;
-    z-index: 20;
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background-color: #000; display: flex; justify-content: center; align-items: center;
+    color: white; font-family: sans-serif; font-size: 24px; text-align: center; line-height: 1.5; z-index: 20;
 }
 
-/* 게임 UI 컨테이너 */
 #gameUI {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    pointer-events: none; /* UI 빈 공간 클릭 시 터치 통과 */
-    z-index: 10;
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
 }
 
-/* 조이스틱 영역 (이벤트 수신을 위해 투명하게 덮음) */
 #joystick-left {
-    position: absolute;
-    top: 0; left: 0; width: 50%; height: 100%;
-    pointer-events: auto;
+    position: absolute; top: 0; left: 0; width: 50%; height: 100%; pointer-events: auto;
 }
 #joystick-right {
-    position: absolute;
-    top: 0; right: 0; width: 50%; height: 100%;
-    pointer-events: auto;
+    position: absolute; top: 0; right: 0; width: 50%; height: 100%; pointer-events: auto;
 }
 
-/* 조작 안내 문구 */
 #control-hint {
-    position: absolute;
-    top: 20px;
-    width: 100%;
-    text-align: center;
-    color: rgba(255, 255, 255, 0.6);
-    font-family: sans-serif;
-    font-size: 16px;
-    pointer-events: none;
-    text-shadow: 1px 1px 2px black;
+    position: absolute; top: 20px; width: 100%; text-align: center;
+    color: rgba(255, 255, 255, 0.6); font-family: sans-serif; font-size: 16px; pointer-events: none; text-shadow: 1px 1px 2px black;
 }
 
-/* 액션 버튼 (우측 하단) */
 #action-buttons {
-    position: absolute;
-    bottom: 30px;
-    right: 30px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    pointer-events: auto; /* 버튼 클릭 가능하게 */
+    position: absolute; bottom: 30px; right: 30px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; pointer-events: auto;
 }
 
 .action-btn {
-    background-color: rgba(255, 255, 255, 0.2);
-    border: 2px solid rgba(255, 255, 255, 0.5);
-    color: white;
-    padding: 15px 20px;
-    font-size: 16px;
-    font-weight: bold;
-    border-radius: 10px;
-    cursor: pointer;
-    backdrop-filter: blur(5px);
-    transition: background-color 0.2s;
+    background-color: rgba(255, 255, 255, 0.2); border: 2px solid rgba(255, 255, 255, 0.5); color: white;
+    padding: 15px 20px; font-size: 16px; font-weight: bold; border-radius: 10px; cursor: pointer;
+    backdrop-filter: blur(5px); transition: background-color 0.2s;
 }
 
 .action-btn:hover, .action-btn:active {
