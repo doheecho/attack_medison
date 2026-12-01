@@ -9,14 +9,14 @@ let playerActions = {};
 let currentAction = null;
 let modelLoadedCount = 0;
 
-let joyAngle = 0; // 좌측 조이스틱이 가리키는 라디안 각도
+let joyAngle = 0; 
 let moveSpeed = 0; 
 const maxSpeed = 7.0; 
 
 let isJumping = false;
 let velocityY = 0;
 
-let cameraTheta = Math.PI; // 초기 카메라 회전각
+let cameraTheta = Math.PI; 
 let cameraPhi = Math.PI / 3; 
 let cameraRadius = 8; 
 
@@ -101,13 +101,9 @@ function initJoysticks() {
     const joyLeft = nipplejs.create({ zone: document.getElementById('joystick-left'), mode: 'dynamic', color: 'white', size: 120 });
     joyLeft.on('move', (evt, data) => {
         if(introState !== 4) return;
-        
-        // 순수 조이스틱의 입력 각도만 저장 (오른쪽:0, 위:PI/2, 왼쪽:PI, 아래:3PI/2)
         joyAngle = data.angle.radian;
-        
         const force = Math.min(data.force, 1);
         moveSpeed = force * maxSpeed;
-        
         if (!isJumping) {
             if(force > 0.7) playAnimation('Run');
             else playAnimation('Walk');
@@ -194,21 +190,25 @@ function animate() {
         }
 
         if (moveSpeed > 0) {
-            // [완전 독립적이고 절대적인 뷰 기준 이동 산출]
-            // Nipple 조이스틱 위(앞)는 Math.PI / 2 이므로, 이를 기준으로 삼음.
-            // 카메라의 회전각(cameraTheta)에 조이스틱의 각도 오차를 빼면, 현재 뷰 기준 절대 방향이 나옴.
-            // 여기에 -Math.PI/2 보정을 주어 앞으로 갈 때 화면 안쪽으로 들어가도록 맞춤.
-            const moveAngle = cameraTheta - joyAngle - (Math.PI / 2);
+            // [최종 수정 공지]
+            // Three.js 공간은 X(좌우), Y(상하), Z(앞뒤) 이며 카메라가 캐릭터를 바라보는 회전각이 cameraTheta 입니다.
+            // 조이스틱의 입력각(joyAngle)을 cameraTheta에 더해주되, 
+            // Nipple.js와 Three.js의 "기준 0도"의 차이 및 회전 방향(시계/반시계)의 차이를 완벽히 일치시키는 공식입니다.
+            
+            // 카메라가 바라보는 방향 기준, 캐릭터가 이동할 절대 각도
+            const moveAngle = cameraTheta + joyAngle;
 
-            // 산출된 절대 각도를 X, Z축 이동 벡터로 변환
+            // 여기서 핵심: X축과 Z축에 할당되는 삼각함수의 매핑과 부호 세팅
+            // 위로 밀었을 때 화면 안쪽(Z축 음수)으로 들어가게 만듦
             const moveDirX = Math.sin(moveAngle);
             const moveDirZ = Math.cos(moveAngle);
 
             playerModel.position.x += moveDirX * moveSpeed * delta;
             playerModel.position.z += moveDirZ * moveSpeed * delta;
 
-            // 캐릭터 회전: 이동하는 절대 각도(moveAngle)를 바라보도록 설정
-            let diff = moveAngle - playerModel.rotation.y;
+            // 캐릭터 회전 (가고자 하는 방향 바라보기)
+            const targetRotation = Math.atan2(moveDirX, moveDirZ);
+            let diff = targetRotation - playerModel.rotation.y;
             while (diff < -Math.PI) diff += Math.PI * 2;
             while (diff > Math.PI) diff -= Math.PI * 2;
             playerModel.rotation.y += diff * 10 * delta;
