@@ -9,7 +9,9 @@ let playerActions = {};
 let currentAction = null;
 let modelLoadedCount = 0;
 
-let joyAngle = 0; 
+// 조이스틱의 X, Y 입력값 (-1.0 ~ 1.0)
+let joyX = 0; 
+let joyY = 0; 
 let moveSpeed = 0; 
 const maxSpeed = 7.0; 
 
@@ -101,24 +103,29 @@ function initJoysticks() {
     const joyLeft = nipplejs.create({ zone: document.getElementById('joystick-left'), mode: 'dynamic', color: 'white', size: 120 });
     joyLeft.on('move', (evt, data) => {
         if(introState !== 4) return;
-        joyAngle = data.angle.radian;
+        
+        // 조이스틱의 순수 X/Y 값 추출 (위로 밀면 Y=1, 우로 밀면 X=1)
+        joyX = Math.cos(data.angle.radian);
+        joyY = Math.sin(data.angle.radian);
+        
         const force = Math.min(data.force, 1);
         moveSpeed = force * maxSpeed;
+        
         if (!isJumping) {
             if(force > 0.7) playAnimation('Run');
             else playAnimation('Walk');
         }
     });
     joyLeft.on('end', () => {
-        moveSpeed = 0;
+        joyX = 0; joyY = 0; moveSpeed = 0;
         if(introState === 4 && !isJumping) playAnimation('Idle');
     });
 
     const joyRight = nipplejs.create({ zone: document.getElementById('joystick-right'), mode: 'dynamic', color: 'gray', size: 120 });
     joyRight.on('move', (evt, data) => {
         if(introState !== 4) return;
-        const dx = data.vector.x * data.force;
-        const dy = data.vector.y * data.force;
+        const dx = Math.cos(data.angle.radian) * data.force;
+        const dy = Math.sin(data.angle.radian) * data.force;
         cameraTheta -= dx * 0.05; 
         cameraPhi -= dy * 0.05;   
         cameraPhi = Math.max(0.1, Math.min(Math.PI / 2 - 0.1, cameraPhi));
@@ -176,6 +183,7 @@ function animate() {
     }
     else if (introState === 4 && playerModel) {
         
+        // 1) 점프 로직
         if (isJumping || playerModel.position.y > 0) {
             velocityY -= 15.0 * delta; 
             playerModel.position.y += velocityY * delta;
@@ -189,31 +197,47 @@ function animate() {
             }
         }
 
+        // 2) 완벽히 리셋된 카메라 기준 물리적 이동 로직 (외적 방식)
         if (moveSpeed > 0) {
-            // [최종 수정 공지]
-            // Three.js 공간은 X(좌우), Y(상하), Z(앞뒤) 이며 카메라가 캐릭터를 바라보는 회전각이 cameraTheta 입니다.
-            // 조이스틱의 입력각(joyAngle)을 cameraTheta에 더해주되, 
-            // Nipple.js와 Three.js의 "기준 0도"의 차이 및 회전 방향(시계/반시계)의 차이를 완벽히 일치시키는 공식입니다.
+            // 카메라의 "절대 앞" 벡터를 구함
+            const camForward = new THREE.Vector3();
+            camera.getWorldDirection(camForward);
+            camForward.y = 0; // 하늘/땅 바라보는 각도 무시
+            camForward.normalize();
             
-            // 카메라가 바라보는 방향 기준, 캐릭터가 이동할 절대 각도
-            const moveAngle = cameraTheta + joyAngle;
+            // 카메라의 "절대 오른쪽" 벡터를 구함 (전방벡터와 위쪽벡터의 외적)
+            const upVector = new THREE.Vector3(0, 1, 0);
+            const camRight = new THREE.Vector3().crossVectors(camForward, upVector).normalize();
 
-            // 여기서 핵심: X축과 Z축에 할당되는 삼각함수의 매핑과 부호 세팅
-            // 위로 밀었을 때 화면 안쪽(Z축 음수)으로 들어가게 만듦
-            const moveDirX = Math.sin(moveAngle);
-            const moveDirZ = Math.cos(moveAngle);
+            // 최종 이동 벡터 = (앞벡터 * 조이스틱 상하) + (우벡터 * 조이스틱 좌우)
+            // (위로 밀면 joyY 양수 -> 카메라 앞으로 / 우로 밀면 joyX 양수 -> 카메라 오른쪽으로)
+            const moveDir = new THREE.Vector3();
+            moveDir.addScaledVector(camForward, joyY);
+            moveDir.addScaledVector(camRight, -joyX); // 좌우 방향 부호 일치 보정
+            moveDir.normalize();
 
-            playerModel.position.x += moveDirX * moveSpeed * delta;
-            playerModel.position.z += moveDirZ * moveSpeed * delta;
+            // 위치 이동
+            playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
 
-            // 캐릭터 회전 (가고자 하는 방향 바라보기)
-            const targetRotation = Math.atan2(moveDirX, moveDirZ);
-            let diff = targetRotation - playerModel.rotation.y;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            playerModel.rotation.y += diff * 10 * delta;
+            // 3) 캐릭터 몸통 회전 (Three.js 내장 쿼터니언 스무딩 기능 사용)
+            // 회전할 목표 지점 = 현재 위치 + 가고자 하는 방향
+            const targetPos = playerModel.position.clone().add(moveDir);
+            
+            // 현재 회전값 임시 저장
+            const currentQuat = playerModel.quaternion.clone();
+            
+            // 목표 지점을 즉시 바라보게 한 뒤, 그 회전값을 추출
+            playerModel.lookAt(targetPos);
+            const targetQuat = playerModel.quaternion.clone();
+            
+            // 다시 원래 회전값으로 되돌림
+            playerModel.quaternion.copy(currentQuat);
+            
+            // slerp 함수를 통해 자연스럽게 목표 회전값으로 몸통 돌리기
+            playerModel.quaternion.slerp(targetQuat, 10 * delta);
         }
 
+        // 4) 카메라 추적 (항상 캐릭터 뒤통수 근처 궤도 유지)
         const targetCamPos = new THREE.Vector3(
             playerModel.position.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
             playerModel.position.y + 1.5 + cameraRadius * Math.cos(cameraPhi), 
