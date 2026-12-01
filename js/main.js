@@ -9,11 +9,10 @@ let playerActions = {};
 let currentAction = null;
 let modelLoadedCount = 0;
 
-let joyX = 0; 
-let joyY = 0; 
+// 조이스틱 및 물리 변수
+let joyX = 0, joyY = 0; 
 let moveSpeed = 0; 
 const maxSpeed = 7.0; 
-
 let isJumping = false;
 let velocityY = 0;
 
@@ -27,6 +26,12 @@ let introProgress = 0;
 const ectCenter = new THREE.Vector3(0, 0, 0);
 const playerStartPos = new THREE.Vector3(0, 0, 45); 
 const flyStartPos = new THREE.Vector3(100, 150, 100);
+
+// 충돌 및 상호작용 관련 배열
+let collidableMeshes = []; // 벽, 바닥 등 충돌 가능한 객체들
+let doors = [];            // 자동문 객체들
+let escalatorZone;         // 에스컬레이터 탑승 구역 (박스)
+let escBox = new THREE.Box3(); 
 
 init();
 animate();
@@ -45,6 +50,14 @@ function init() {
     dirLight.position.set(50, 200, 100);
     scene.add(dirLight);
 
+    // 에스컬레이터 탑승 구역 (노란색 반투명 박스) 생성
+    const escGeo = new THREE.BoxGeometry(4, 5, 10);
+    const escMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true, transparent: true, opacity: 0.3 });
+    escalatorZone = new THREE.Mesh(escGeo, escMat);
+    // (중요) 실제 에스컬레이터 좌표에 맞게 X, Y, Z 숫자를 수정해야 합니다!
+    escalatorZone.position.set(0, 2.5, 10); 
+    scene.add(escalatorZone);
+
     renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -52,11 +65,28 @@ function init() {
 
     const loader = new GLTFLoader();
 
+    // 1. 건물 모델 로드 (충돌체 및 문 분류)
     loader.load('assets/east_central_tower_gangdong_36F.glb', (gltf) => {
-        scene.add(gltf.scene);
+        const building = gltf.scene;
+        scene.add(building);
+        
+        // 맵 내부의 모든 Mesh를 뒤져서 분류
+        building.traverse((child) => {
+            if (child.isMesh) {
+                const name = child.name.toLowerCase();
+                // 모델 이름에 문/door/유리 등이 들어가면 '자동문'으로 처리
+                if (name.includes('door') || name.includes('문') || name.includes('gate') || name.includes('glass')) {
+                    doors.push({ mesh: child, initialRot: child.rotation.y });
+                    // 문은 열리면 통과해야 하므로 충돌체(collidableMeshes)에서 제외
+                } else {
+                    collidableMeshes.push(child); // 나머지는 전부 벽/바닥으로 인식
+                }
+            }
+        });
         checkLoading();
     }, undefined, (e) => console.error(e));
 
+    // 2. 캐릭터 모델 로드
     loader.load('assets/walk_roy.glb', (gltf) => {
         playerModel = gltf.scene;
         playerModel.position.copy(playerStartPos);
@@ -131,7 +161,7 @@ function initButtons() {
     document.getElementById('btn-jump').addEventListener('click', () => { 
         if(introState===4 && !isJumping) {
             isJumping = true;
-            velocityY = 6.0; 
+            velocityY = 8.0; 
             playAnimation('Jump');
         } 
     });
@@ -149,10 +179,13 @@ function onWindowResize() {
 
 function animate() {
     requestAnimationFrame(animate);
-    const delta = clock.getDelta();
+    const delta = Math.min(clock.getDelta(), 0.1);
 
     if (playerMixer) playerMixer.update(delta);
 
+    // ==========================================
+    // [인트로 상태 머신]
+    // ==========================================
     if (introState === 1) {
         introProgress += delta * 0.15;
         if (introProgress >= 1) {
@@ -176,21 +209,66 @@ function animate() {
             setTimeout(() => { introState = 4; document.getElementById('gameUI').style.display = 'block'; }, 1000);
         }
     }
+    // ==========================================
+    // [게임 조작 및 물리엔진 (TPS)]
+    // ==========================================
     else if (introState === 4 && playerModel) {
         
-        if (isJumping || playerModel.position.y > 0) {
-            velocityY -= 15.0 * delta; 
+        // 1. 자동문 상호작용 로직
+        doors.forEach(doorObj => {
+            const door = doorObj.mesh;
+            // 문과 캐릭터 사이의 거리 계산
+            const dist = playerModel.position.distanceTo(door.position);
+            // 4m 이내로 접근하면 문을 90도(Math.PI/2) 엽니다.
+            if (dist < 4.0) {
+                door.rotation.y = THREE.MathUtils.lerp(door.rotation.y, doorObj.initialRot + Math.PI / 2, 5 * delta);
+            } else {
+                door.rotation.y = THREE.MathUtils.lerp(door.rotation.y, doorObj.initialRot, 5 * delta);
+            }
+        });
+
+        // 2. 에스컬레이터 탑승 감지
+        escBox.setFromObject(escalatorZone);
+        let onEscalator = false;
+        
+        if (escBox.containsPoint(playerModel.position)) {
+            onEscalator = true;
+            // 탑승 시 대각선(위로, 앞으로) 자동 이동
+            playerModel.position.y += 1.5 * delta;
+            playerModel.position.z -= 1.5 * delta; // 안쪽으로 향한다고 가정
+        }
+
+        // 3. 중력 및 바닥(Floor) 충돌 인식 (2층 등 높이 변화 대응)
+        if (!onEscalator) {
+            velocityY -= 20.0 * delta; // 중력 가속도
             playerModel.position.y += velocityY * delta;
             
-            if (playerModel.position.y <= 0) {
-                playerModel.position.y = 0;
-                isJumping = false;
+            // 공중에서 바닥을 향해 레이저 발사
+            const rayDown = new THREE.Raycaster(
+                new THREE.Vector3(playerModel.position.x, playerModel.position.y + 1.0, playerModel.position.z),
+                new THREE.Vector3(0, -1, 0)
+            );
+            const floorHits = rayDown.intersectObjects(collidableMeshes, false);
+            
+            let floorY = 0; // 지상 0층 (기본값)
+            // 발밑에 맵 구조물(바닥)이 있다면 거기를 진짜 바닥으로 인식
+            if (floorHits.length > 0) {
+                floorY = floorHits[0].point.y; 
+            }
+
+            // 캐릭터가 바닥 높이보다 아래로 떨어지면 착지
+            if (playerModel.position.y <= floorY) {
+                playerModel.position.y = floorY;
+                if (isJumping) {
+                    isJumping = false;
+                    if (moveSpeed > 0) playAnimation(moveSpeed > 3 ? 'Run' : 'Walk');
+                    else playAnimation('Idle');
+                }
                 velocityY = 0;
-                if (moveSpeed > 0) playAnimation(moveSpeed > 3 ? 'Run' : 'Walk');
-                else playAnimation('Idle');
             }
         }
 
+        // 4. 캐릭터 이동 (전후좌우) 및 벽 충돌 처리
         if (moveSpeed > 0) {
             const camForward = new THREE.Vector3();
             camera.getWorldDirection(camForward);
@@ -202,12 +280,22 @@ function animate() {
 
             const moveDir = new THREE.Vector3();
             moveDir.addScaledVector(camForward, joyY);
-            // 좌/우 이동 반전 문제 해결 ( -joyX -> +joyX 로 변경 )
             moveDir.addScaledVector(camRight, joyX); 
             moveDir.normalize();
 
-            playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
+            // --- 벽 충돌(Wall Collision) 체크 ---
+            const rayWall = new THREE.Raycaster(
+                new THREE.Vector3(playerModel.position.x, playerModel.position.y + 1.0, playerModel.position.z), // 배꼽 높이
+                moveDir
+            );
+            const wallHits = rayWall.intersectObjects(collidableMeshes, false);
+            
+            // 가려는 방향 0.6m 이내에 벽이 없으면(안 부딪히면) 이동 승인
+            if (wallHits.length === 0 || wallHits[0].distance > 0.6) {
+                playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
+            }
 
+            // 캐릭터 몸통 부드러운 회전
             const targetPos = playerModel.position.clone().add(moveDir);
             const currentQuat = playerModel.quaternion.clone();
             
@@ -218,6 +306,7 @@ function animate() {
             playerModel.quaternion.slerp(targetQuat, 10 * delta);
         }
 
+        // 5. 카메라 추적
         const targetCamPos = new THREE.Vector3(
             playerModel.position.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
             playerModel.position.y + 1.5 + cameraRadius * Math.cos(cameraPhi), 
