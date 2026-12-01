@@ -314,6 +314,10 @@ function animate() {
         );
         camera.position.lerp(targetCamPos, 0.1);
         camera.lookAt(playerModel.position.clone().add(new THREE.Vector3(0, 1.5, 0)));
+
+        // [현재 좌표 확인용 디버그 출력]
+        document.getElementById('debug-ui').innerText = 
+            `X: ${playerModel.position.x.toFixed(2)} | Y: ${playerModel.position.y.toFixed(2)} | Z: ${playerModel.position.z.toFixed(2)}`;
     }
     
     renderer.render(scene, camera);
