@@ -9,7 +9,6 @@ let playerActions = {};
 let currentAction = null;
 let modelLoadedCount = 0;
 
-// 조작 및 점프 물리 변수
 let joyRawX = 0;
 let joyRawY = 0;
 let moveSpeed = 0; 
@@ -18,7 +17,7 @@ const maxSpeed = 7.0;
 let isJumping = false;
 let velocityY = 0;
 
-let cameraTheta = 0; // 시작 시 등 뒤에 위치
+let cameraTheta = 0; 
 let cameraPhi = Math.PI / 3; 
 let cameraRadius = 8; 
 
@@ -103,9 +102,13 @@ function initJoysticks() {
     const joyLeft = nipplejs.create({ zone: document.getElementById('joystick-left'), mode: 'dynamic', color: 'white', size: 120 });
     joyLeft.on('move', (evt, data) => {
         if(introState !== 4) return;
-        // Nipple.js의 vector 좌표계를 그대로 사용 (위쪽 드래그 시 y = +1, 오른쪽 드래그 시 x = +1)
-        joyRawX = data.vector.x;
-        joyRawY = data.vector.y;
+        
+        // Nipple.js의 각도(radian)를 직접 사용하여 좌/우 이동 벡터 생성
+        // Nipple.js 각도 기준: 오른쪽(0), 위쪽(PI/2), 왼쪽(PI), 아래쪽(3*PI/2)
+        const angle = data.angle.radian;
+        // 조이스틱 벡터: x축(좌우), y축(앞뒤, Nipple은 위가 양수이므로 앞으로 갈 땐 y가 양수)
+        joyRawX = Math.cos(angle);
+        joyRawY = Math.sin(angle);
         
         const force = Math.min(data.force, 1);
         moveSpeed = force * maxSpeed;
@@ -123,8 +126,8 @@ function initJoysticks() {
     const joyRight = nipplejs.create({ zone: document.getElementById('joystick-right'), mode: 'dynamic', color: 'gray', size: 120 });
     joyRight.on('move', (evt, data) => {
         if(introState !== 4) return;
-        const dx = data.vector.x * data.force;
-        const dy = data.vector.y * data.force;
+        const dx = Math.cos(data.angle.radian) * data.force;
+        const dy = Math.sin(data.angle.radian) * data.force;
         cameraTheta -= dx * 0.05; 
         cameraPhi -= dy * 0.05;   
         cameraPhi = Math.max(0.1, Math.min(Math.PI / 2 - 0.1, cameraPhi));
@@ -182,7 +185,6 @@ function animate() {
     }
     else if (introState === 4 && playerModel) {
         
-        // 1) 점프 및 중력(물리) 처리
         if (isJumping || playerModel.position.y > 0) {
             velocityY -= 15.0 * delta; 
             playerModel.position.y += velocityY * delta;
@@ -196,34 +198,39 @@ function animate() {
             }
         }
 
-        // 2) 카메라 시점 기준 이동 처리 (완벽 수정)
         if (moveSpeed > 0) {
-            // 현재 카메라가 실제로 바라보고 있는 3D 방향(전진 방향) 계산
+            // [가장 중요한 부분] : 현재 뷰(카메라)가 어디를 보고 있는지 구함
+            // Three.js 에서 getWorldDirection은 카메라가 바라보는 "앞(Z축 음수)" 방향을 알려줌
             const camForward = new THREE.Vector3();
             camera.getWorldDirection(camForward);
-            camForward.y = 0;
+            camForward.y = 0; // 높낮이(하늘/땅) 방향은 무시하고 평면 이동만 처리
             camForward.normalize();
             
-            // 카메라가 바라보는 방향 기준 오른쪽 90도 벡터 도출
+            // 카메라가 바라보는 방향을 기준으로 오른쪽(X축 양수) 벡터를 구함
             const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x).normalize();
 
-            // 조이스틱 입력 적용: 위로(joyRawY 양수) 드래그하면 카메라가 보는 앞방향으로 이동
+            // 조이스틱 입력을 조합함
+            // 조이스틱 위로 밀면 joyRawY(Math.sin) 가 양수, 아래면 음수
+            // 조이스틱 우로 밀면 joyRawX(Math.cos) 가 양수, 좌면 음수
             const moveDir = new THREE.Vector3();
+            // 앞으로 가는 힘(joyRawY) * 카메라의 앞(camForward)
             moveDir.addScaledVector(camForward, joyRawY);
+            // 오른쪽으로 가는 힘(joyRawX) * 카메라의 오른쪽(camRight)
             moveDir.addScaledVector(camRight, joyRawX);
             moveDir.normalize();
 
+            // 계산된 최종 뷰 기준 방향으로 이동!
             playerModel.position.addScaledVector(moveDir, moveSpeed * delta);
 
-            // 캐릭터가 이동하는 방향으로 얼굴을 향하도록 회전 보정
-            const targetRotation = Math.atan2(moveDir.x, moveDir.z); // + Math.PI 제거하여 등을 보이도록 완벽 매핑
+            // 캐릭터의 몸(회전)도 이동하는 방향을 바라보도록 돌림
+            const targetRotation = Math.atan2(moveDir.x, moveDir.z);
             let diff = targetRotation - playerModel.rotation.y;
             while (diff < -Math.PI) diff += Math.PI * 2;
             while (diff > Math.PI) diff -= Math.PI * 2;
             playerModel.rotation.y += diff * 10 * delta;
         }
 
-        // 3) 카메라 추적 (캐릭터 뒤따라가기)
+        // [카메라 추적 로직] : 카메라는 항상 캐릭터를 중심으로 구면 좌표계(Theta, Phi)에 위치함
         const targetCamPos = new THREE.Vector3(
             playerModel.position.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
             playerModel.position.y + 1.5 + cameraRadius * Math.cos(cameraPhi), 
